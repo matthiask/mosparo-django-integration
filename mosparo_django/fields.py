@@ -106,8 +106,9 @@ class MosparoField(forms.BooleanField):
         return value
 
     def verify_data(self, form: forms.Form):
-        # The submission can only be verified once, clean() and the legacy
-        # verification in Form.clean() would otherwise both hit the API.
+        # The submit token can only be verified once. Remember the result so
+        # that validating the same form again (e.g. by calling full_clean()
+        # repeatedly) doesn't fail because the token has already been used.
         if self._verified_form is not None and self._verified_form() is form:
             if self._verification_error is not None:
                 raise self._verification_error
@@ -120,7 +121,6 @@ class MosparoField(forms.BooleanField):
             # isn't a verification result, so it isn't remembered and a later
             # validation of the form asks mosparo again.
             logger.exception("The submission could not be verified with mosparo.")
-            form.valid = False
 
             raise ValidationError(
                 _(
@@ -175,10 +175,8 @@ class MosparoField(forms.BooleanField):
                 and not required_field_difference
                 and not verifiable_field_difference
             ):
-                form.valid = True
                 return
 
-        form.valid = False
         raise ValidationError(_("The spam protection could not verify the data."))
 
     def get_mosparo_host(self):

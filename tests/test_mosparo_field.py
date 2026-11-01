@@ -541,8 +541,9 @@ def test_mosparo_field_in_plain_form(requests_mock):
     assert form.is_valid() is True
     assert requests_mock.call_count == 1
 
-    # Verifying again, e.g. from a legacy Form.clean(), doesn't hit the API
-    form.fields["mosparo"].verify_data(form)
+    # Validating again doesn't hit the API, the submit token has been used
+    form.full_clean()
+    assert form.is_valid() is True
     assert requests_mock.call_count == 1
 
 

@@ -7,7 +7,7 @@
     Integration for Django
 </h1>
 <p align="center">
-    This Django app offers the needed form, field, and widget class to add mosparo to your Django form.
+    This Django app offers the needed field and widget class to add mosparo to your Django form.
 </p>
 
 -----
@@ -82,8 +82,6 @@ class Form(forms.Form):
 ### Verification
 
 The field verifies the submitted data with mosparo when the form is validated (for example, when calling `form.is_valid()`). If the verification fails, the error is attached to the mosparo field. No changes to the form class are needed, any `django.forms.Form` works.
-
-Earlier versions required using `mosparo_django.forms.MosparoForm` or calling `self.fields["mosparo"].verify_data(self)` in `Form.clean()`. Both still work, the submission is only verified once. `MosparoForm` additionally rejects forms which don't contain a `MosparoField`.
 
 ### Specify the connection details on the field
 
