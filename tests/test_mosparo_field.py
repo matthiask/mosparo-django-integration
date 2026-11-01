@@ -1,3 +1,5 @@
+import datetime
+
 import pytest
 import requests
 from django.core.exceptions import ImproperlyConfigured, ValidationError
@@ -6,6 +8,7 @@ from django.forms import (
     CharField,
     CheckboxSelectMultiple,
     ChoiceField,
+    DateField,
     FileField,
     Form,
     HiddenInput,
@@ -708,3 +711,61 @@ def test_mosparo_field_ignored_fields_string():
 def test_mosparo_field_keyword_only_arguments():
     with pytest.raises(TypeError):
         MosparoField("Spam protection")
+
+
+def test_mosparo_field_disabled_fields():
+    class DummyForm(Form):
+        name = CharField(disabled=True, initial="Initial")
+        empty = CharField(disabled=True, required=False)
+        message = CharField(widget=Textarea, disabled=True, initial="Hello")
+        when = SplitDateTimeField(
+            disabled=True, initial=datetime.datetime(2026, 11, 1, 12, 0)
+        )
+        date = DateField(disabled=True, initial=datetime.date(2026, 11, 1))
+        choice = ChoiceField(
+            choices=[("a", "A"), ("b", "B")], disabled=True, initial="b"
+        )
+        first_choice = ChoiceField(choices=[("a", "A"), ("b", "B")], disabled=True)
+        tags = MultipleChoiceField(
+            choices=[("a", "A"), ("b", "B")], disabled=True, initial=["a", "b"]
+        )
+        maybe = NullBooleanField(disabled=True, initial=False)
+        secret = CharField(widget=HiddenInput, disabled=True, initial="x")
+
+    # The browser doesn't submit disabled fields, Django ignores submitted
+    # values for them. The frontend sends the rendered values.
+    form = DummyForm(data=QueryDict("name=Changed&tags=a"), prefix="f")
+
+    assert MosparoField().prepare_form_data(form) == {
+        "form_data": {
+            "f-name": "Initial",
+            "f-empty": "",
+            "f-message": "Hello",
+            "f-when_0": "2026-11-01",
+            "f-when_1": "12:00:00",
+            "f-date": "2026-11-01",
+            "f-choice": "b",
+            "f-first_choice": "a",
+            "f-tags": ["a", "b"],
+            "f-maybe": "false",
+        },
+        "required_fields": [
+            "f-name",
+            "f-message",
+            "f-when_0",
+            "f-when_1",
+            "f-date",
+            "f-choice",
+            "f-first_choice",
+            "f-tags",
+            "f-maybe",
+        ],
+        "verifiable_fields": [
+            "f-name",
+            "f-empty",
+            "f-message",
+            "f-when_0",
+            "f-when_1",
+            "f-date",
+        ],
+    }

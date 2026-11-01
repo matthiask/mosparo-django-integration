@@ -130,6 +130,8 @@ class Form(forms.Form):
 
 The fields are selected by the HTML elements their widgets render, the same way the mosparo frontend selects them. The HTML type is the `type` attribute of `<input>` elements (the widget's `input_type`), `"textarea"` for `<textarea>` and `"select"` for `<select>` elements. Widgets rendering several elements such as `SplitDateTimeWidget` contribute one field per element, using the names the browser submits (e.g. `when_0` and `when_1`).
 
+Disabled fields aren't submitted by the browser, but the mosparo frontend still sends their values to mosparo. The integration therefore verifies the values Django rendered for them, i.e. their initial values.
+
 By default, the types `password`, `file`, `hidden`, `checkbox`, `radio`, `submit`, `reset` and `button` are ignored, and the types `text`, `email`, `url` and `textarea` are verifiable. Fields can also be ignored by adding the `mosparo__ignored-field` CSS class to their widget, which the mosparo frontend respects too. The class has to be added to the widget's `attrs` in Python, e.g. `forms.TextInput(attrs={"class": "mosparo__ignored-field"})`. A class which is only added in a template or with JavaScript is invisible to the integration: the frontend ignores the field while the integration still expects it to be verified, and the verification fails. In this case, list the field in `ignored_fields`:
 
 ```python

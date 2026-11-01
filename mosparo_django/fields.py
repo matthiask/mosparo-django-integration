@@ -215,6 +215,13 @@ class MosparoField(forms.BooleanField):
             if isinstance(field, MosparoField) or key in self.ignored_fields:
                 continue
 
+            # The browser doesn't submit disabled fields, but the frontend
+            # sends their values anyway. Django renders them with their
+            # initial values and ignores submitted values.
+            rendered_values = (
+                _rendered_values(form[key]) if field.disabled else form.data
+            )
+
             for name, widget in _rendered_widgets(form.add_prefix(key), field.widget):
                 # Select the same fields as the mosparo frontend, which only
                 # knows about the rendered HTML elements.
@@ -234,12 +241,12 @@ class MosparoField(forms.BooleanField):
 
                 if getattr(widget, "allow_multiple_selected", False):
                     # The frontend sends a list, even if nothing is selected.
-                    if hasattr(form.data, "getlist"):
-                        data["form_data"][name] = form.data.getlist(name)
+                    if hasattr(rendered_values, "getlist"):
+                        data["form_data"][name] = rendered_values.getlist(name)
                     else:
-                        data["form_data"][name] = form.data.get(name, [])
-                elif name in form.data:
-                    data["form_data"][name] = form.data[name]
+                        data["form_data"][name] = rendered_values.get(name, [])
+                elif name in rendered_values:
+                    data["form_data"][name] = rendered_values[name]
 
         if self.callback_after_prepare_form_data is not None:
             data = self.callback_after_prepare_form_data(data)
@@ -278,6 +285,43 @@ def _rendered_widgets(name, widget):
             yield from _rendered_widgets(name + suffix, subwidget)
     else:
         yield name, widget
+
+
+def _rendered_values(bound_field):
+    """
+    Return the values of the HTML elements rendered for a bound field, the
+    same values the frontend reads from the elements.
+    """
+    widget = bound_field.field.widget
+    context = widget.get_context(bound_field.html_name, bound_field.value(), {})
+    return dict(_walk_rendered_values(widget, context["widget"]))
+
+
+def _walk_rendered_values(widget, context):
+    if isinstance(widget, forms.MultiWidget):
+        for subwidget, subcontext in zip(widget.widgets, context["subwidgets"]):
+            yield from _walk_rendered_values(subwidget, subcontext)
+    else:
+        yield context["name"], _rendered_value(widget, context)
+
+
+def _rendered_value(widget, context):
+    if isinstance(widget, forms.Select):
+        options = [
+            option
+            for _group, group_options, _index in context["optgroups"]
+            for option in group_options
+        ]
+        selected = [str(o["value"]) for o in options if o["selected"]]
+        if widget.allow_multiple_selected:
+            return selected
+        # Browsers select the first option if no option is selected
+        if not selected and options:
+            selected = [str(options[0]["value"])]
+        return selected[0] if selected else ""
+    # format_value() returns None if no value attribute is rendered
+    value = context["value"]
+    return "" if value is None else str(value)
 
 
 def _html_field_type(widget):
