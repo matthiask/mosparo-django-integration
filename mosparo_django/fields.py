@@ -26,6 +26,7 @@ class MosparoField(forms.BooleanField):
     callback_ignored_field_types = None
     callback_verifiable_field_types = None
     callback_after_prepare_form_data = None
+    ignored_fields = ()
 
     _form = None
     _verified_form = None
@@ -41,6 +42,7 @@ class MosparoField(forms.BooleanField):
         callback_ignored_field_types=None,
         callback_verifiable_field_types=None,
         callback_after_prepare_form_data=None,
+        ignored_fields=None,
         *args,
         **kwargs,
     ):
@@ -75,6 +77,12 @@ class MosparoField(forms.BooleanField):
         self.callback_ignored_field_types = callback_ignored_field_types
         self.callback_verifiable_field_types = callback_verifiable_field_types
         self.callback_after_prepare_form_data = callback_after_prepare_form_data
+
+        if isinstance(ignored_fields, str):
+            raise ImproperlyConfigured(
+                "ignored_fields must be a list of field names, not a string."
+            )
+        self.ignored_fields = tuple(ignored_fields or ())
 
         frontend_config = FrontendConfig(
             self.mosparo_host, self.mosparo_uuid, self.mosparo_public_key
@@ -204,7 +212,7 @@ class MosparoField(forms.BooleanField):
         _check_field_types(verifiable_field_types)
 
         for key, field in form.fields.items():
-            if isinstance(field, MosparoField):
+            if isinstance(field, MosparoField) or key in self.ignored_fields:
                 continue
 
             for name, widget in _rendered_widgets(form.add_prefix(key), field.widget):

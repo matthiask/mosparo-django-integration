@@ -675,3 +675,31 @@ def test_mosparo_field_invalid_response(requests_mock):
             "The spam protection is currently unavailable. Please try again later."
         ]
     }
+
+
+def test_mosparo_field_ignored_fields():
+    class DummyForm(Form):
+        name = CharField(label="Name", max_length=255)
+        comment = CharField(widget=Textarea)
+        when = SplitDateTimeField()
+        mosparo = MosparoField(ignored_fields=["comment", "when"])
+
+    # The mosparo__ignored-field class has only been added in the frontend
+    form = DummyForm(
+        data=QueryDict(
+            "contact-name=Test&contact-comment=Hello"
+            "&contact-when_0=2026-11-01&contact-when_1=12:00"
+        ),
+        prefix="contact",
+    )
+
+    assert form.fields["mosparo"].prepare_form_data(form) == {
+        "form_data": {"contact-name": "Test"},
+        "required_fields": ["contact-name"],
+        "verifiable_fields": ["contact-name"],
+    }
+
+
+def test_mosparo_field_ignored_fields_string():
+    with pytest.raises(ImproperlyConfigured, match="list of field names"):
+        MosparoField(ignored_fields="comment")
