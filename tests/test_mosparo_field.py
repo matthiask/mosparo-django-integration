@@ -703,3 +703,8 @@ def test_mosparo_field_ignored_fields():
 def test_mosparo_field_ignored_fields_string():
     with pytest.raises(ImproperlyConfigured, match="list of field names"):
         MosparoField(ignored_fields="comment")
+
+
+def test_mosparo_field_keyword_only_arguments():
+    with pytest.raises(TypeError):
+        MosparoField("Spam protection")
