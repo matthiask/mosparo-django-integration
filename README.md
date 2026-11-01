@@ -138,6 +138,13 @@ mosparo = MosparoField(
 )
 ```
 
+## Upgrading to 2.0
+
+- `mosparo_django.forms.MosparoForm` has been removed. `MosparoField` verifies the submission when the form is validated, so use `django.forms.Form` (or any other form class) instead, and remove calls to `self.fields["mosparo"].verify_data(self)` from `Form.clean()`.
+- The undocumented `form.valid` attribute isn't set anymore. Use `form.is_valid()`, a failed verification is reported as an error of the mosparo field.
+- The fields are selected by the HTML elements their widgets render, the same way as in the mosparo frontend. This fixes the verification of forms with `NullBooleanField`, multiple selects and widgets rendering several elements such as `SplitDateTimeWidget`, but it can change which fields are verified for custom widgets.
+- `callback_ignored_field_types` and `callback_verifiable_field_types` receive and return lists of HTML types such as `"password"` or `"textarea"` instead of field and widget classes. Classes and class names raise `ImproperlyConfigured`. See [Filter the field types and form data](#filter-the-field-types-and-form-data).
+
 ## License
 
 mosparo Integration for Django is open-sourced software licensed under the [MIT License](https://opensource.org/licenses/MIT).
