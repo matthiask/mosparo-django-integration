@@ -2,9 +2,22 @@ import pytest
 import requests
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.forms import (
+    BooleanField,
     CharField,
+    CheckboxSelectMultiple,
+    ChoiceField,
+    FileField,
     Form,
+    HiddenInput,
+    IntegerField,
+    MultipleChoiceField,
+    NullBooleanField,
     PasswordInput,
+    RadioSelect,
+    SplitDateTimeField,
+    SplitDateTimeWidget,
+    SplitHiddenDateTimeWidget,
+    Textarea,
     TextInput,
     URLField,
     Widget,
@@ -218,7 +231,7 @@ def test_mosparo_field_verify_data_with_ignored_callback(requests_mock):
 
 def test_mosparo_field_verify_data_with_verifiable_callback(requests_mock):
     class TestInput(Input):
-        input_type = "text"
+        input_type = "search"
 
     # Prepare the form
     class DummyForm(Form):
@@ -266,59 +279,118 @@ def test_mosparo_field_verify_data_with_verifiable_callback(requests_mock):
     )
 
     def test_callback(types):
-        # Add TestInput to the list of verifiable fields
-        return types + [TestInput]
+        # Search inputs are not verifiable by default
+        return [*types, "search"]
 
     mf = MosparoField(callback_verifiable_field_types=test_callback)
 
     with pytest.raises(ValidationError) as exc:
         mf.verify_data(form)
 
-    # Fails, because not all verifiable fields got verified (the TestInput field type was missing)
+    # Fails, because not all verifiable fields got verified (the search field was missing)
     assert "The spam protection could not verify the data." in str(exc.value)
 
 
-def test_mosparo_field_ignores_subclasses_of_ignored_types():
+def test_mosparo_field_selects_fields_by_html_type():
     class CustomPasswordInput(PasswordInput):
         pass
 
+    class SecretInput(Input):
+        input_type = "hidden"
+
     class DummyForm(Form):
         name = CharField(label="Name", max_length=255)
-        password = CharField(
-            label="Password", max_length=255, widget=CustomPasswordInput
+        message = CharField(widget=Textarea)
+        password = CharField(widget=CustomPasswordInput)
+        secret = CharField(widget=SecretInput)
+        token = CharField(widget=HiddenInput)
+        accept = BooleanField()
+        choice = ChoiceField(choices=[("a", "A")], widget=RadioSelect)
+        choices = MultipleChoiceField(
+            choices=[("a", "A")], widget=CheckboxSelectMultiple
         )
+        attachment = FileField()
+        number = IntegerField()
+        maybe = NullBooleanField(required=False)
         mosparo = MosparoField()
 
-    form = DummyForm(data=QueryDict("name=Test&password=secret"))
+    form = DummyForm(
+        data=QueryDict(
+            "name=Test&message=Hello&password=secret&secret=x&token=y&accept=on"
+            "&choice=a&choices=a&number=42&maybe=true"
+        )
+    )
 
+    # The same fields the mosparo frontend collects: the select rendered by
+    # the NullBooleanField is included, number inputs are included but
+    # aren't verifiable.
     assert form.fields["mosparo"].prepare_form_data(form) == {
-        "form_data": {"name": "Test"},
-        "required_fields": ["name"],
-        "verifiable_fields": ["name"],
+        "form_data": {
+            "name": "Test",
+            "message": "Hello",
+            "number": "42",
+            "maybe": "true",
+        },
+        "required_fields": ["name", "message", "number"],
+        "verifiable_fields": ["name", "message"],
     }
 
 
-def test_mosparo_field_deprecated_field_type_names():
-    class TestInput(Input):
-        input_type = "text"
-
+def test_mosparo_field_select_multiple():
     class DummyForm(Form):
-        name = CharField(label="Name", max_length=255)
-        test_field = CharField(label="Test", max_length=255, widget=TestInput)
+        tags = MultipleChoiceField(choices=[("a", "A"), ("b", "B")])
+        other = MultipleChoiceField(choices=[("a", "A")], required=False)
 
-    form = DummyForm(data=QueryDict("name=Test&test_field=Test"))
-    mf = MosparoField(
-        callback_ignored_field_types=lambda types: types + ["NonexistentInput"],
-        callback_verifiable_field_types=lambda types: types + ["TestInput"],
+    form = DummyForm(data=QueryDict("tags=a&tags=b"))
+    mf = MosparoField()
+
+    # The frontend sends lists, also when nothing has been selected
+    assert mf.prepare_form_data(form) == {
+        "form_data": {"tags": ["a", "b"], "other": []},
+        "required_fields": ["tags"],
+        "verifiable_fields": [],
+    }
+
+    form = DummyForm(data={"tags": ["a"]})
+    assert mf.prepare_form_data(form)["form_data"] == {"tags": ["a"], "other": []}
+
+
+def test_mosparo_field_multi_widget():
+    class DummyForm(Form):
+        when = SplitDateTimeField()
+        hidden_when = SplitDateTimeField(widget=SplitHiddenDateTimeWidget)
+        ignored_when = SplitDateTimeField(
+            widget=SplitDateTimeWidget(attrs={"class": "mosparo__ignored-field"})
+        )
+
+    form = DummyForm(
+        data=QueryDict(
+            "when_0=2026-11-01&when_1=12:00&hidden_when_0=2026-11-01"
+            "&hidden_when_1=12:00&ignored_when_0=2026-11-01&ignored_when_1=12:00"
+        )
     )
 
-    with pytest.warns(DeprecationWarning) as record:
-        data = mf.prepare_form_data(form)
+    # The browser submits one value per subwidget
+    assert MosparoField().prepare_form_data(form) == {
+        "form_data": {"when_0": "2026-11-01", "when_1": "12:00"},
+        "required_fields": ["when_0", "when_1"],
+        "verifiable_fields": ["when_0", "when_1"],
+    }
 
-    messages = {str(w.message) for w in record}
-    assert any("'NonexistentInput'" in m for m in messages)
-    assert any("'TestInput'" in m for m in messages)
-    assert data["verifiable_fields"] == ["name", "test_field"]
+
+def test_mosparo_field_field_types_must_be_html_types():
+    class DummyForm(Form):
+        name = CharField(label="Name", max_length=255)
+
+    form = DummyForm(data=QueryDict("name=Test"))
+
+    for callbacks in [
+        {"callback_ignored_field_types": lambda types: [*types, PasswordInput]},
+        {"callback_ignored_field_types": lambda types: [*types, "PasswordInput"]},
+        {"callback_verifiable_field_types": lambda types: [*types, TextInput]},
+    ]:
+        with pytest.raises(ImproperlyConfigured, match="HTML types"):
+            MosparoField(**callbacks).prepare_form_data(form)
 
 
 def test_mosparo_field_verify_data_with_after_data_callback(requests_mock):

@@ -124,11 +124,21 @@ class Form(forms.Form):
 
 | Argument name                      | Description                                                                                                                                          |
 |------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `callback_ignored_field_types`     | Gets and returns a list of field or widget classes which should be ignored, including their subclasses (Example: `forms.PasswordInput`)             |
-| `callback_verifiable_field_types`  | Gets and returns a list of field or widget classes which are verifiable, including their subclasses (Example: `forms.TextInput`)                    |
+| `callback_ignored_field_types`     | Gets and returns a list of HTML types which should be ignored (Example: `"password"`)                                                                |
+| `callback_verifiable_field_types`  | Gets and returns a list of HTML types which are verifiable (Example: `"text"`)                                                                       |
 | `callback_after_prepare_form_data` | Gets the dict with all prepared form data, the required field names, and the verifiable field names as argument and expects the same to be returned. |
 
-Class names (e.g. `"PasswordInput"`) are still accepted in the field type lists, but they are deprecated and only match the exact class, not subclasses.
+The fields are selected by the HTML elements their widgets render, the same way the mosparo frontend selects them. The HTML type is the `type` attribute of `<input>` elements (the widget's `input_type`), `"textarea"` for `<textarea>` and `"select"` for `<select>` elements. Widgets rendering several elements such as `SplitDateTimeWidget` contribute one field per element, using the names the browser submits (e.g. `when_0` and `when_1`).
+
+By default, the types `password`, `file`, `hidden`, `checkbox`, `radio`, `submit`, `reset` and `button` are ignored, and the types `text`, `email`, `url` and `textarea` are verifiable. Fields can also be ignored by adding the `mosparo__ignored-field` CSS class to their widget, which the mosparo frontend respects too. The class has to be added to the widget's `attrs` in Python, e.g. `forms.TextInput(attrs={"class": "mosparo__ignored-field"})`. A class which is only added in a template or with JavaScript is invisible to the integration: the frontend ignores the field while the integration still expects it to be verified, and the verification fails. In this case, remove the field from the required and verifiable fields in `callback_after_prepare_form_data`.
+
+For example, to also verify search fields:
+
+```python
+mosparo = MosparoField(
+    callback_verifiable_field_types=lambda types: [*types, "search"],
+)
+```
 
 ## License
 

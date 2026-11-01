@@ -1,5 +1,4 @@
 import logging
-import warnings
 import weakref
 
 import requests
@@ -193,53 +192,48 @@ class MosparoField(forms.BooleanField):
 
     def prepare_form_data(self, form: forms.Form):
         data = {"form_data": {}, "required_fields": [], "verifiable_fields": []}
-        ignored_field_types = [
-            forms.BooleanField,
-            forms.NullBooleanSelect,
-            forms.CheckboxInput,
-            forms.RadioSelect,
-            forms.CheckboxSelectMultiple,
-            forms.PasswordInput,
-            forms.HiddenInput,
-            forms.MultipleHiddenInput,
-            forms.FileInput,
-            forms.ClearableFileInput,
-            MosparoField,
-        ]
+
+        ignored_field_types = list(IGNORED_FIELD_TYPES)
         if self.callback_ignored_field_types is not None:
             ignored_field_types = self.callback_ignored_field_types(ignored_field_types)
+        _check_field_types(ignored_field_types)
 
-        verifiable_field_types = [
-            forms.TextInput,
-            forms.Textarea,
-            forms.EmailInput,
-            forms.URLInput,
-        ]
+        verifiable_field_types = list(VERIFIABLE_FIELD_TYPES)
         if self.callback_verifiable_field_types is not None:
             verifiable_field_types = self.callback_verifiable_field_types(
                 verifiable_field_types
             )
+        _check_field_types(verifiable_field_types)
 
         for key, field in form.fields.items():
-            if _matches_field_types(field, ignored_field_types):
+            if isinstance(field, MosparoField):
                 continue
 
-            if (
-                "class" in field.widget.attrs
-                and "mosparo__ignored-field" in field.widget.attrs["class"]
-            ):
-                continue
+            for name, widget in _rendered_widgets(form.add_prefix(key), field.widget):
+                # Select the same fields as the mosparo frontend, which only
+                # knows about the rendered HTML elements.
+                field_type = _html_field_type(widget)
+                if field_type in ignored_field_types:
+                    continue
 
-            name = form.add_prefix(key)
+                # MultiWidget passes its own attributes to the subwidgets.
+                if _has_ignored_class(field.widget) or _has_ignored_class(widget):
+                    continue
 
-            if field.required:
-                data["required_fields"].append(name)
+                if field.required:
+                    data["required_fields"].append(name)
 
-            if _matches_field_types(field, verifiable_field_types):
-                data["verifiable_fields"].append(name)
+                if field_type in verifiable_field_types:
+                    data["verifiable_fields"].append(name)
 
-            if name in form.data:
-                data["form_data"][name] = form.data[name]
+                if getattr(widget, "allow_multiple_selected", False):
+                    # The frontend sends a list, even if nothing is selected.
+                    if hasattr(form.data, "getlist"):
+                        data["form_data"][name] = form.data.getlist(name)
+                    else:
+                        data["form_data"][name] = form.data.get(name, [])
+                elif name in form.data:
+                    data["form_data"][name] = form.data[name]
 
         if self.callback_after_prepare_form_data is not None:
             data = self.callback_after_prepare_form_data(data)
@@ -247,17 +241,60 @@ class MosparoField(forms.BooleanField):
         return data
 
 
-def _matches_field_types(field, field_types):
+# HTML types which are ignored by the mosparo frontend. Submit, reset and
+# button inputs aren't even collected, they are ignored here for the same
+# effect.
+IGNORED_FIELD_TYPES = (
+    "password",
+    "file",
+    "hidden",
+    "checkbox",
+    "radio",
+    "submit",
+    "reset",
+    "button",
+)
+
+VERIFIABLE_FIELD_TYPES = (
+    "text",
+    "email",
+    "url",
+    "textarea",
+)
+
+
+def _rendered_widgets(name, widget):
+    """
+    Yield the HTML name and the widget for every element a widget renders.
+    """
+    if isinstance(widget, forms.MultiWidget):
+        for suffix, subwidget in zip(widget.widgets_names, widget.widgets):
+            yield from _rendered_widgets(name + suffix, subwidget)
+    else:
+        yield name, widget
+
+
+def _html_field_type(widget):
+    """
+    Return the HTML type of the element rendered by the widget: the type
+    attribute for inputs, "textarea" or "select" otherwise.
+    """
+    if isinstance(widget, forms.Textarea):
+        return "textarea"
+    if isinstance(widget, forms.Select):
+        return "select"
+    return getattr(widget, "input_type", None)
+
+
+def _has_ignored_class(widget):
+    return "mosparo__ignored-field" in str(widget.attrs.get("class", "")).split()
+
+
+def _check_field_types(field_types):
     for field_type in field_types:
-        if isinstance(field_type, str):
-            warnings.warn(
-                f"Field types should be classes, not names. Replace {field_type!r}"
-                " with the field or widget class.",
-                DeprecationWarning,
-                stacklevel=3,
+        if not isinstance(field_type, str) or field_type != field_type.lower():
+            raise ImproperlyConfigured(
+                f"Field types are HTML types such as 'password' or 'textarea',"
+                f" got {field_type!r}. mosparo-django 2.0 doesn't support field"
+                f" or widget classes anymore."
             )
-            if field_type in (type(field).__name__, type(field.widget).__name__):
-                return True
-        elif isinstance(field, field_type) or isinstance(field.widget, field_type):
-            return True
-    return False
